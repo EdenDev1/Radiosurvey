@@ -13,6 +13,8 @@ vendors, and shows everything on a live web dashboard and a 3.5" touchscreen.
 - Live Flask dashboard with a proximity radar (distance = signal strength)
 - Touchscreen view on an MHS-3.5 SPI display
 - Starts on boot with systemd; runs headless from a power bank
+- Wi-Fi channel, band and security tracking, with open/WEP networks flagged
+- Automatic cleanup of data older than 14 days
 
 ## Privacy and security
 - Passive only: it listens to broadcasts devices already send and never connects or transmits
@@ -27,3 +29,6 @@ vendors, and shows everything on a live web dashboard and a 3.5" touchscreen.
     mkdir -p static && curl -L -o static/chart.umd.min.js https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js
     python main.py   # scanner
     python web.py    # dashboard on :5000
+
+    ## Licence
+MIT. See [LICENSE](LICENSE).

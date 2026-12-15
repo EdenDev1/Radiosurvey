@@ -15,12 +15,13 @@ def parse_line(line):
     if len(parts) != 5:
         return None
     bssid, ssid, chan, signal, security = parts
+    security = security.strip()
     return {
         "bssid": bssid,
-        "ssid": ssid or None,                       # hidden networks have no SSID
-        "chan": chan,
-        "rssi": int(signal) // 2 - 100,             # nmcli gives 0-100%; rough dBm
-        "security": security or "open",
+        "ssid": ssid or None,                          # hidden networks have no SSID
+        "chan": int(chan) if chan.isdigit() else None,
+        "rssi": int(signal) // 2 - 100,                # nmcli gives 0-100%; rough dBm
+        "security": security if security and security != "--" else "open",
     }
 
 
@@ -45,6 +46,7 @@ async def run(conn):
         for ap in aps:
             addr_type, vendor = oui.classify_wifi(ap["bssid"])
             db.record(conn, "wifi", ap["bssid"], ap["ssid"], ap["rssi"], ts,
-                      vendor, addr_type)
-        print(f"{ts[11:]}  wifi  {len(aps)} access points")
+                      vendor, addr_type, ap["chan"], ap["security"])
+        weak = sum(1 for ap in aps if ap["security"] == "open" or "WEP" in ap["security"])
+        print(f"{ts[11:]}  wifi  {len(aps)} access points ({weak} open/WEP)")
         await asyncio.sleep(SCAN_INTERVAL)

@@ -53,6 +53,8 @@ def state():
         "wifi_now":  one("SELECT COUNT(*) FROM devices WHERE kind='wifi' AND last_seen >= ?", active),
         "new_today": one("SELECT COUNT(*) FROM devices WHERE first_seen >= ?", today),
         "total":     one("SELECT COUNT(*) FROM devices"),
+        "weak_wifi": one("""SELECT COUNT(*) FROM devices WHERE kind='wifi' AND last_seen >= ?
+                            AND (security = 'open' OR security LIKE '%WEP%')""", active),
     }
     last_ts = one("SELECT MAX(ts) FROM sightings")
 
@@ -72,6 +74,13 @@ def state():
                 ORDER BY s.ts DESC LIMIT 1) AS rssi
         FROM devices d WHERE d.last_seen >= ?
         ORDER BY d.last_seen DESC LIMIT 60""", hour)
+
+    wifi = rows("""
+        SELECT d.address, d.name, d.vendor, d.channel, d.security, d.last_seen,
+               (SELECT rssi FROM sightings s WHERE s.device_id = d.id
+                ORDER BY s.ts DESC LIMIT 1) AS rssi
+        FROM devices d WHERE d.kind = 'wifi' AND d.last_seen >= ?
+        ORDER BY rssi DESC LIMIT 40""", hour)
 
     new_log = rows("""
         SELECT kind, address, addr_type, vendor, name, first_seen
@@ -108,6 +117,16 @@ def state():
         "vendors": vendors,
         "devices": devices,
         "radar": [d for d in devices if d["age"] <= RADAR_SECONDS],
+        "wifi": [{
+            "address": mask(r["address"]),
+            "ssid": r["name"],
+            "vendor": r["vendor"],
+            "channel": r["channel"],
+            "band": None if r["channel"] is None else ("2.4" if r["channel"] <= 14 else "5"),
+            "security": r["security"],
+            "rssi": r["rssi"],
+            "age": age(r["last_seen"]),
+        } for r in wifi],
         "new_log": [{
             "time": r["first_seen"][11:],
             "kind": r["kind"],
@@ -221,6 +240,12 @@ PAGE = r"""<!doctype html>
   .sig i { width: 3px; background: rgba(0,229,255,0.15); }
   .sig i.on { background: var(--green); box-shadow: 0 0 4px var(--green); }
   .empty { color: var(--dim); font-style: italic; }
+  .tile .val.red { color: var(--red); text-shadow: 0 0 14px rgba(255,77,109,0.5); }
+  .sec { display: inline-block; padding: 0 6px; font-size: 10px; letter-spacing: 0.08em; border: 1px solid; }
+  .sec.bad  { color: var(--red);   border-color: rgba(255,77,109,0.5); background: rgba(255,77,109,0.08); }
+  .sec.meh  { color: var(--amber); border-color: rgba(255,176,0,0.5); }
+  .sec.good { color: var(--green); border-color: rgba(57,255,136,0.4); }
+  .gap { margin-bottom: 12px; }
 </style>
 </head><body>
 
@@ -234,6 +259,7 @@ PAGE = r"""<!doctype html>
   <div class="panel tile"><div class="val amber" id="wifiNow">0</div><div class="lbl">Wi-Fi APs active</div></div>
   <div class="panel tile"><div class="val green" id="newToday">0</div><div class="lbl">New today</div></div>
   <div class="panel tile"><div class="val" id="total">0</div><div class="lbl">Total logged</div></div>
+  <div class="panel tile"><div class="val red" id="weakWifi">0</div><div class="lbl">Open / WEP Wi-Fi</div></div>
 </div>
 
 <div class="main">
@@ -252,6 +278,14 @@ PAGE = r"""<!doctype html>
   <div class="panel"><h2>Address types <span>last hour</span></h2><div id="types"></div></div>
   <div class="panel"><h2>Vendors <span>last hour</span></h2><div id="vendors"></div></div>
   <div class="panel"><h2>New device log</h2><div id="log"></div></div>
+</div>
+
+<div class="panel gap">
+  <h2>Wi-Fi networks <span id="wifiCount"></span></h2>
+  <div class="scroll"><table>
+    <thead><tr><th>SSID</th><th>BSSID</th><th>Band</th><th>Ch</th><th>Security</th><th>Signal</th><th>Seen</th></tr></thead>
+    <tbody id="wifiRows"></tbody>
+  </table></div>
 </div>
 
 <div class="panel">
@@ -300,6 +334,14 @@ function bars(el, rows, key) {
     <div class="bar"><span class="name">${esc(r[key])}</span>
     <span class="track"><span class="fill" style="width:${(r.n / max) * 100}%"></span></span>
     <span class="n">${r.n}</span></div>`).join("");
+}
+
+// Rate Wi-Fi security: open/WEP = anyone can read traffic, WPA1/TKIP = outdated
+function secBadge(sec) {
+  const s = sec || "?";
+  const cls = s === "open" || s.includes("WEP") ? "bad"
+            : s.includes("WPA2") || s.includes("WPA3") || s.includes("OWE") ? "good" : "meh";
+  return `<span class="sec ${cls}">${esc(s === "open" ? "OPEN" : s)}</span>`;
 }
 
 function setStatus(cls, text) {
@@ -403,6 +445,7 @@ async function poll() {
     tween($("wifiNow"), d.stats.wifi_now);
     tween($("newToday"), d.stats.new_today);
     tween($("total"), d.stats.total);
+    tween($("weakWifi"), d.stats.weak_wifi);
 
     if (d.scanner_age !== null && d.scanner_age < 30) setStatus("live", "LIVE");
     else setStatus("idle", "SCANNER IDLE");
@@ -426,6 +469,18 @@ async function poll() {
         <td class="dim">${ago(x.age)}</td>
       </tr>`).join("");
     $("devCount").textContent = `${d.devices.length} in last hour`;
+
+    $("wifiRows").innerHTML = d.wifi.map((w) => `
+      <tr>
+        <td>${w.ssid ? esc(w.ssid) : '<span class="dim">(hidden)</span>'}</td>
+        <td>${esc(w.address)}</td>
+        <td class="dim">${w.band ? esc(w.band) + " GHz" : ""}</td>
+        <td>${w.channel ?? ""}</td>
+        <td>${secBadge(w.security)}</td>
+        <td>${signal(w.rssi)}<span class="dim">${w.rssi ?? ""}</span></td>
+        <td class="dim">${ago(w.age)}</td>
+      </tr>`).join("") || '<tr><td colspan="7" class="empty">no networks yet</td></tr>';
+    $("wifiCount").textContent = `${d.wifi.length} in last hour`;
 
     if (chart) {
       chart.data.labels = d.timeline.labels;
