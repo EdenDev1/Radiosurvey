@@ -1,73 +1,148 @@
 # radiosurvey
 
+A passive Bluetooth LE and Wi-Fi survey tool for the Raspberry Pi 4. It listens for nearby devices and access points, works out who made them and whether their address is real or randomised, flags open and WEP Wi-Fi networks, and shows everything on a live web dashboard and a 3.5" touchscreen.
+
+I built this to learn how wireless devices identify themselves, how much they give away without connecting to anything, and how to run a small project headless on a Pi from a power bank.
+
 ![Dashboard](docs/dashboard.png)
 
-A passive Bluetooth LE and Wi-Fi survey tool for the Raspberry Pi 4. It logs nearby
-devices to SQLite, classifies their addresses (public vs randomised), looks up
-vendors, and shows everything on a live web dashboard and a 3.5" touchscreen.
-
 ## Features
-- BLE scanning with `bleak`, Wi-Fi access point scanning with `nmcli`
+
+- BLE scanning with `bleak` and Wi-Fi access point scanning with `nmcli`
 - Vendor lookup from the IEEE OUI list and Bluetooth SIG company IDs
-- BLE address classification: public, random static, resolvable private, non-resolvable
-- Live Flask dashboard with a proximity radar (distance = signal strength)
-- Touchscreen view on an MHS-3.5 SPI display
-- Starts on boot with systemd; runs headless from a power bank
-- Wi-Fi channel, band and security tracking, with open/WEP networks flagged
-- Automatic cleanup of data older than 14 days
+- BLE address classification: public, random static, resolvable private and non-resolvable
+- Wi-Fi channel, band and security tracking, with open and WEP networks flagged
+- Live Flask dashboard that updates every 2 seconds, with a proximity radar, charts and a new device log
+- Touchscreen view on an MHS-3.5 SPI display, opened with a RADIO button
+- Everything saved to SQLite, with data older than 14 days cleaned up automatically
+- Starts on boot with systemd, so it runs headless from a power bank
 
-## Privacy and security
-- Passive only: it listens to broadcasts devices already send and never connects or transmits
-- Addresses are masked in the UI by default, and the database is git-ignored
-- Device names are untrusted input (anyone can set them), so the dashboard escapes them to prevent XSS
+## How it works
 
-## Setup
-    sudo apt install -y ieee-data
-    python3 -m venv .venv && source .venv/bin/activate
-    pip install -r requirements.txt
-    ln -s /usr/share/ieee-data/oui.csv oui.csv
-    mkdir -p static && curl -L -o static/chart.umd.min.js https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js
-    python main.py   # scanner
-    python web.py    # dashboard on :5000
+1. `main.py` runs the BLE scanner, the Wi-Fi scanner and a cleanup job together using `asyncio`.
+2. `scanner/ble.py` listens for BLE advertisements and records each device at most once every 10 seconds.
+3. `scanner/wifi.py` asks NetworkManager for nearby access points every 20 seconds.
+4. `oui.py` looks up the vendor and works out whether the address is real or randomised.
+5. `db.py` saves each device and sighting to `survey.db`.
+6. `web.py` serves the dashboard and a JSON API on port 5000.
+7. `pidash/pidash.py` draws the touchscreen view using the same API.
+
+It never connects to or transmits anything. It only records broadcasts that devices already send.
+
+## Hardware
+
+- Raspberry Pi 4 (built-in Bluetooth and Wi-Fi are enough)
+- MHS-3.5" SPI touchscreen (optional)
+- A power bank that can supply 5V 3A over USB-C
+
+## Usage
+
+Requires Python 3 on Raspberry Pi OS.
+
+Set it up:
+
+```
+sudo apt install -y ieee-data
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+ln -s /usr/share/ieee-data/oui.csv oui.csv
+mkdir -p static
+curl -L -o static/chart.umd.min.js https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js
+```
+
+Run it manually in two terminals:
+
+```
+python main.py
+python web.py
+```
+
+Then open `http://<pi-name>.local:5000` on any device on the same network.
+
+To start it on boot instead:
+
+```
+sudo cp systemd/radiosurvey-*.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now radiosurvey-scan radiosurvey-web
+```
+
+## Example output
+
+Scanner output:
+
+```
+11:34:10  ble   42:3D:6F:xx:xx:xx   -44 dBm  random-private   Apple                ?
+11:34:10  ble   18:DE:50:xx:xx:xx   -56 dBm  public           Tuya Smart Inc.      TY
+11:34:12  ble   E1:A1:96:xx:xx:xx   -75 dBm  random-static    -                    S19 BFB7 LE
+11:34:20  wifi  3 access points (0 open/WEP)
+```
+
+Querying the database:
+
+```
+sqlite3 -header -column survey.db "SELECT kind, addr_type, vendor, COUNT(*) AS n FROM devices GROUP BY kind, addr_type, vendor ORDER BY n DESC;"
+```
+
+```
+kind  addr_type         vendor           n
+----  ----------------  ---------------  --
+ble   random-static     Apple            6
+ble   random-private    Apple            3
+ble   public            Tuya Smart Inc.  1
+ble   random-nonresolv  Microsoft        1
+wifi  random                             1
+```
+
+## Project files
+
+| File | Description |
+|------|-------------|
+| `main.py` | Starts the scanners and the cleanup job |
+| `scanner/ble.py` | BLE scanner |
+| `scanner/wifi.py` | Wi-Fi scanner |
+| `oui.py` | Vendor lookup and address classification |
+| `db.py` | Database setup, saving, upgrades and cleanup |
+| `web.py` | Web dashboard and JSON API |
+| `pidash/pidash.py` | Touchscreen dashboard with the RADIO view |
+| `systemd/` | Service files for starting on boot |
+| `static/chart.umd.min.js` | Chart.js, stored locally so the dashboard works offline |
+| `survey.db` | Created when the scanner runs (not uploaded to GitHub) |
+| `oui.csv` | Link to the system vendor list (not uploaded to GitHub) |
+
+## Safety and privacy
+
+- It is completely passive. It never connects to devices or networks and never transmits anything.
+- Addresses are masked on the dashboard by default (`MASK_ADDRESSES` in `web.py`).
+- `survey.db` is in `.gitignore` because it contains other people's device addresses.
+- Data older than 14 days is deleted automatically.
+- Device names are treated as untrusted input and escaped on the dashboard to prevent XSS.
+- The dashboard has no login, so only run it on networks you trust, like your own hotspot.
+
+Use it to learn about wireless and survey your own space, not to track people.
 
 ## What I learned
 
-**Wireless**
-- **Most phones hide their real address.** BLE devices use randomised addresses, and the
-  top two bits of the first byte say which kind: `11` = random static (fixed until reboot,
-  common on watches, tags and Apple's Find My beacons), `01` = resolvable private (rotates
-  about every 15 minutes, used by phones and earbuds), `00` = non-resolvable.
-- **Wi-Fi randomisation works differently.** A randomised Wi-Fi MAC has the "locally
-  administered" bit (bit 1 of the first byte) set. iPhone hotspots do this, for example.
-- **Vendors can still leak through.** Even when the address is random, many devices
-  include a Bluetooth SIG company ID in their advertisements, which is how Apple and
-  Microsoft devices still get identified.
-- **Signal strength isn't distance.** RSSI varies with walls, bodies and antennas, so the
-  radar only shows "stronger vs weaker". Bluetooth gives no direction at all, so the
-  bearing on the radar is cosmetic.
+- How BLE address randomisation works, and how the top two bits of an address show its type
+- How randomised Wi-Fi MAC addresses are marked with the "locally administered" bit
+- How vendors can still be identified from Bluetooth company IDs, even when the address is random
+- Why RSSI is only a rough guide to distance, and why Bluetooth gives no direction
+- Why anything received over the air is untrusted input (XSS from device names)
+- Running several scanners together with `asyncio`
+- Sharing one SQLite database between processes with WAL mode
+- Upgrading a database schema without losing data
+- Running services on boot with systemd
+- Dealing with real-world problems like blocked downloads, cached scan results and under-voltage
 
-**Security**
-- **Data from the air is untrusted input.** Anyone can name their Bluetooth device
-  `<script>…</script>`, so the dashboard escapes every name before displaying it to
-  prevent XSS.
-- **Privacy by design.** The tool is passive (it never connects or transmits), addresses
-  are masked in the UI by default, the database is git-ignored, and old data is deleted
-  after 14 days.
-- **Weak Wi-Fi is easy to spot passively.** Open and WEP networks can be flagged without
-  ever connecting to them.
+## Roadmap
 
-**Engineering**
-- **Running scanners side by side.** Python's `asyncio` lets the BLE scanner, Wi-Fi scanner
-  and cleanup job all run together in one process.
-- **Sharing a database between processes.** SQLite's WAL mode lets the scanner write while
-  the dashboard reads, without "database is locked" errors.
-- **Upgrading without losing data.** The database adds new columns to older versions by
-  itself, so upgrades never need a fresh start.
-- **Running headless.** Everything starts on boot as systemd services, so the Pi just
-  needs power.
-- **Real-world problems.** The IEEE vendor list blocks scripted downloads (I used Debian's
-  `ieee-data` package instead), NetworkManager sometimes returns cached scan results, and
-  a weak power bank causes under-voltage throttling.
+- GPS support to map where devices were seen
+- Export to CSV
+- Sending alerts to Wazuh when a new open network appears
+- A chart of Wi-Fi channel congestion
+- Battery and uptime readout on the touchscreen
 
-    ## Licence
+## License
+
 MIT
