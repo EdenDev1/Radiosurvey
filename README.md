@@ -1,4 +1,4 @@
-# radiosurvey
+# Radiosurvey
 
 A passive Bluetooth LE and Wi-Fi survey tool for the Raspberry Pi 4. It listens for nearby devices and access points, works out who made them and whether their address is real or randomised, flags open and WEP Wi-Fi networks, and shows everything on a live web dashboard and a 3.5" touchscreen.
 
