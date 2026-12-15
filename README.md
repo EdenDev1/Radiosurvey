@@ -29,3 +29,6 @@ vendors, and shows everything on a live web dashboard and a 3.5" touchscreen.
     mkdir -p static && curl -L -o static/chart.umd.min.js https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js
     python main.py   # scanner
     python web.py    # dashboard on :5000
+
+    ## Licence
+MIT. See [LICENSE](LICENSE).
