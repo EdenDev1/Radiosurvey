@@ -1,0 +1,14 @@
+[Unit]
+Description=radiosurvey web dashboard
+After=radiosurvey-scan.service network-online.target
+
+[Service]
+User=eden
+WorkingDirectory=/home/eden/radiosurvey
+ExecStart=/home/eden/radiosurvey/.venv/bin/python web.py
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+[Unit]
+Description=radiosurvey BLE/Wi-Fi scanner
+After=bluetooth.target NetworkManager.service
+Wants=bluetooth.target
+
+[Service]
+User=eden
+WorkingDirectory=/home/eden/radiosurvey
+ExecStart=/home/eden/radiosurvey/.venv/bin/python main.py
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
