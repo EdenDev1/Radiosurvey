@@ -1,5 +1,7 @@
 # radiosurvey
 
+![Dashboard](docs/dashboard.png)
+
 A passive Bluetooth LE and Wi-Fi survey tool for the Raspberry Pi 4. It logs nearby
 devices to SQLite, classifies their addresses (public vs randomised), looks up
 vendors, and shows everything on a live web dashboard and a 3.5" touchscreen.
