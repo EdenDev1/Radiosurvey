@@ -70,4 +70,4 @@ vendors, and shows everything on a live web dashboard and a 3.5" touchscreen.
   a weak power bank causes under-voltage throttling.
 
     ## Licence
-MIT. See [LICENSE](LICENSE).
+MIT
