@@ -2,3 +2,4 @@
 __pycache__/
 survey.db*
 oui.csv
+secret_token.txt
